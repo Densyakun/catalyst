@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { notifyUser } from '@/lib/notifications';
+import {
+  assessConnectionRisk,
+  riskErrorMessage,
+} from '@/lib/safety/connection-guard';
 import type {
   SharedIdea,
   SharedIdeaSupporter,
@@ -154,6 +158,19 @@ export async function POST(req: NextRequest) {
           .slice(0, 10)
       : [];
 
+    const riskAssessment = assessConnectionRisk([
+      String(insight.title ?? ''),
+      summary,
+      category,
+      tags.join(' '),
+    ]);
+    if (riskAssessment.level === 'high') {
+      return NextResponse.json(
+        { error: riskErrorMessage(riskAssessment), risk: riskAssessment },
+        { status: 400 },
+      );
+    }
+
     let purposeId: string | null = null;
     if (targetAmount > 0) {
       const { data: purpose, error: purposeError } = await supabase
@@ -225,7 +242,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json(idea, { status: 201 });
+    return NextResponse.json(
+      {
+        ...idea,
+        safety_notice: riskAssessment.level === 'caution'
+          ? { reasons: riskAssessment.reasons, guidance: riskAssessment.guidance }
+          : null,
+      },
+      { status: 201 },
+    );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('Community idea create error:', error);
