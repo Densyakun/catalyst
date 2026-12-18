@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { notifyUser } from '@/lib/notifications';
+import {
+  assessConnectionRisk,
+  riskErrorMessage,
+} from '@/lib/safety/connection-guard';
 import type { SupportType } from '@/lib/types/community';
 
 const SUPPORT_TYPES: SupportType[] = ['money', 'time', 'skill'];
@@ -58,6 +62,14 @@ export async function POST(
     const amount = supportType === 'money' ? parseAmount(body.amount) : null;
     if (supportType === 'money' && amount == null) {
       return NextResponse.json({ error: '金額が不正です' }, { status: 400 });
+    }
+
+    const riskAssessment = assessConnectionRisk([message]);
+    if (riskAssessment.level === 'high') {
+      return NextResponse.json(
+        { error: riskErrorMessage(riskAssessment), risk: riskAssessment },
+        { status: 400 },
+      );
     }
 
     const admin = createAdminClient();
@@ -163,7 +175,14 @@ export async function POST(
       });
     }
 
-    return NextResponse.json({ success: true, supporter, funded_amount: funded });
+    return NextResponse.json({
+      success: true,
+      supporter,
+      funded_amount: funded,
+      safety_notice: riskAssessment.level === 'caution'
+        ? { reasons: riskAssessment.reasons, guidance: riskAssessment.guidance }
+        : null,
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('Community idea support error:', error);
