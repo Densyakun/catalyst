@@ -36,6 +36,9 @@ export default function AuthUI() {
         const { error } = await supabase.auth.signUp({
           email,
           password,
+          options: {
+            emailRedirectTo: window.location.origin,
+          },
         });
         if (error) throw error;
         setError('確認メールを送信しました。メールを確認してください。');

@@ -173,6 +173,17 @@ GitHub Actions の Secret / Environment は不要です。Supabase Dashboard で
 - プレビュー URL は Cloudflare Access で保護する
 - Cloudflare の Preview ビルドは本番設定を継承しない（`wrangler.jsonc` の `previews`）
 
+### OAuth ログイン後の戻り先（プレビュー）
+
+`Auth.tsx` は `window.location.origin` を `redirectTo` に渡すため、コード上の戻り先は開いているオリジンになる。
+プレビュー URL が本番へ戻ってしまう場合は、プレビューが参照している Supabase プロジェクトの
+`Authentication` → `URL Configuration` で、プレビューオリジンを Redirect URLs に追加する。
+
+- 例: `https://*-catalyst.<account-subdomain>.workers.dev/**`
+- ローカル: `http://localhost:3000/**` / `http://127.0.0.1:3000/**`
+- 本番の Supabase をプレビューで使わない方針なら、staging プロジェクト側の Site URL と Redirect URLs にプレビューを登録する
+- Site URL は本番のままにし、Redirect URLs 側へプレビューのワイルドカードを追加すれば、本番のログイン戻り先は変わらない
+
 ## Free プランの注意
 
 - ブランチ機能は Pro 専用。Free では **GitHub Actions のローカル Supabase** で
