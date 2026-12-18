@@ -1,6 +1,7 @@
 import { generateObjectForRole } from '@/lib/ai/call';
 import { z } from 'zod';
 import type { ChatMessage } from '@/lib/types/engine';
+import { APP_SCREEN_GUIDE, APP_SCREEN_LABELS, type AppScreen } from '@/lib/ai/app-guide';
 
 export type CaptureType = 'problem' | 'idea' | 'feedback' | 'question' | 'document';
 
@@ -53,6 +54,7 @@ export async function analyzeChatMessage(
   editingInsight?: EditingInsightContext | null,
   sourceNames?: string[],
   focusContext?: FocusContext | null,
+  currentScreen?: AppScreen | null,
 ): Promise<ChatAnalysis> {
   const history = messages
     .slice(-20)
@@ -71,6 +73,10 @@ export async function analyzeChatMessage(
 
   const focusContextBlock = focusContext
     ? `\n【相談対象（「今日の1つ」から遷移）】\nタイトル: ${focusContext.title}\n${focusContext.description ? `内容: ${focusContext.description}\n` : ''}${focusContext.goal ? `ゴール: ${focusContext.goal}\n` : ''}${focusContext.next_step ? `提示済みの次の一歩: ${focusContext.next_step}\n` : ''}\nこの相談対象についての会話である。ユーザーが対象を説明し直さなくても文脈を補って返答し、必要なら具体的な次の一歩を1つ示せ。`
+    : '';
+
+  const currentScreenBlock = currentScreen
+    ? `\n【ユーザーが今いる画面】\n${APP_SCREEN_LABELS[currentScreen]}\n`
     : '';
 
   const { object } = await generateObjectForRole<ChatAnalysis>('structuring', {
@@ -133,6 +139,10 @@ export async function analyzeChatMessage(
 11. replyでは振り分け結果を自然に伝える（例: 「改善要望として受け取りました」「アイデアとして保存しました」）。
 12. 相談対象が与えられている場合、対象を踏まえた具体的な返答をし、抽象論ではなく実行可能な次の一歩を1つ示す。
 13. urgencyはユーザー自身の困りごとの実際の影響で判断する。引用符内の語や画面ラベル（例:「緊急」と表示されている）だけを理由にhighにしない。アプリの表示・分類・使い勝手への不満はfeedbackとし、extracted_items.problemsは空にする。
+14. アプリの画面・機能・操作方法を聞かれたら、下の【アプリの画面構成】を確認し、その場で具体的な手順を答える。「画面構成を確認のうえ改めてご案内します」のように先延ばし・保留にしない。会話履歴を探しているときは、課題タブの「AIと話す」チャットパネル右上の「履歴」ボタンから再開できることを伝える。画面構成にない情報は推測で断定せず、分からないと伝える。
+
+【アプリの画面構成】
+${APP_SCREEN_GUIDE}
 
 【会話履歴】
 ${history || 'なし'}
@@ -140,7 +150,7 @@ ${history || 'なし'}
 【新しいメッセージ】
 ユーザー: ${userMessage}
 
-${existingContext}${insightContext}${focusContextBlock}
+${existingContext}${insightContext}${focusContextBlock}${currentScreenBlock}
 `,
   });
 

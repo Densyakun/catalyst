@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { analyzeChatMessage } from '@/lib/ai/agents/chat-analyzer';
+import { APP_SCREEN_LABELS, type AppScreen } from '@/lib/ai/app-guide';
 import { inferSentiment } from '@/lib/feedback/sentiment';
 import { logCost } from '@/lib/cost/model';
 import type { ChatMessage } from '@/lib/types/engine';
@@ -45,7 +46,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { conversation_id, message, editing_insight_id, editing_insight_title, editing_insight_content, source_names, focus_context } = await req.json();
+    const { conversation_id, message, editing_insight_id, editing_insight_title, editing_insight_content, source_names, focus_context, current_screen } = await req.json();
+    const currentScreen: AppScreen | null =
+      typeof current_screen === 'string' && current_screen in APP_SCREEN_LABELS
+        ? (current_screen as AppScreen)
+        : null;
 
     // 既存の会話を取得 or 新規作成
     let conversationId = conversation_id;
@@ -104,6 +109,7 @@ export async function POST(req: NextRequest) {
       editingInsight,
       source_names || [],
       focus_context || null,
+      currentScreen,
     );
 
     // AIの返答メッセージ

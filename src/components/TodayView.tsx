@@ -167,7 +167,7 @@ export default function TodayView({
       const res = await fetch('/api/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, conversation_id: conversationId }),
+        body: JSON.stringify({ message, conversation_id: conversationId, current_screen: 'today' }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || '送信に失敗しました');

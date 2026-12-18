@@ -123,6 +123,7 @@ export default function ChatPanel({
         conversation_id: activeConvId,
         message: userMsg.content,
         source_names: sourceNames || [],
+        current_screen: 'issues',
       };
       if (focusContext) {
         body.focus_context = {
