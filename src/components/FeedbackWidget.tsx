@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { MessageCircleWarning, X, Send } from 'lucide-react';
 import { trackEvent } from '@/lib/telemetry';
-import type { FeedbackCategory } from '@/lib/types/evolution';
+import type { FeedbackCategory, UserFeedback } from '@/lib/types/evolution';
 
 const CATEGORIES: Array<{ key: FeedbackCategory; label: string }> = [
   { key: 'dissatisfaction', label: '不満' },
@@ -13,6 +13,10 @@ const CATEGORIES: Array<{ key: FeedbackCategory; label: string }> = [
   { key: 'bug', label: '不具合' },
   { key: 'praise', label: '良い' },
 ];
+
+const CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
+  CATEGORIES.map((item) => [item.key, item.label]),
+);
 
 /**
  * FeedbackWidget:
@@ -27,6 +31,28 @@ export default function FeedbackWidget() {
   const [rating, setRating] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
+  const [history, setHistory] = useState<UserFeedback[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/feedback');
+      if (res.ok) {
+        const data = await res.json();
+        setHistory(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Feedback history load error:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const openPanel = () => {
+    setOpen(true);
+    void loadHistory();
+  };
 
   const submit = async () => {
     if (!message.trim() && rating === null) return;
@@ -45,9 +71,9 @@ export default function FeedbackWidget() {
       if (!res.ok) throw new Error('failed');
       void trackEvent('feedback_submitted', { category, has_message: Boolean(message.trim()) });
       setDone(true);
+      await loadHistory();
       setTimeout(() => {
         setDone(false);
-        setOpen(false);
         setMessage('');
         setRating(null);
         setCategory('dissatisfaction');
@@ -61,7 +87,7 @@ export default function FeedbackWidget() {
 
   if (!open) {
     return (
-      <button className="feedback-fab" onClick={() => setOpen(true)} aria-label="フィードバックを送る">
+      <button className="feedback-fab" onClick={openPanel} aria-label="フィードバックを送る">
         <MessageCircleWarning size={16} /> フィードバック
       </button>
     );
@@ -119,6 +145,44 @@ export default function FeedbackWidget() {
           </div>
         </>
       )}
+
+      <div style={{ borderTop: '1px solid var(--glass-border)', marginTop: '0.7rem', paddingTop: '0.5rem' }}>
+        <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+          送信したフィードバック{history.length > 0 ? `（${history.length}件）` : ''}
+        </p>
+        {historyLoading ? (
+          <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>読み込み中...</p>
+        ) : history.length === 0 ? (
+          <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+            まだ送信していません。送信するとここに記録されます。
+          </p>
+        ) : (
+          <div style={{ display: 'grid', gap: '0.3rem', maxHeight: '140px', overflowY: 'auto' }}>
+            {history.slice(0, 5).map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  padding: '0.35rem 0.45rem',
+                  background: 'rgba(255,255,255,0.04)',
+                  border: '1px solid var(--glass-border)',
+                  borderRadius: '6px',
+                  fontSize: '0.68rem',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.4rem', color: 'var(--text-secondary)', fontSize: '0.6rem' }}>
+                  <span>{CATEGORY_LABEL[item.category] || item.category}</span>
+                  <span>{new Date(item.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                </div>
+                {item.message && (
+                  <p style={{ marginTop: '0.15rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {item.message}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

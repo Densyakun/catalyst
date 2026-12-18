@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
-import { analyzeChatMessage } from '@/lib/ai/agents/chat-analyzer';
+import { analyzeChatMessage, type ChatAnalysis } from '@/lib/ai/agents/chat-analyzer';
 import { APP_SCREEN_LABELS, type AppScreen } from '@/lib/ai/app-guide';
 import { inferSentiment } from '@/lib/feedback/sentiment';
 import { logCost } from '@/lib/cost/model';
@@ -47,6 +47,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { conversation_id, message, editing_insight_id, editing_insight_title, editing_insight_content, source_names, focus_context, current_screen } = await req.json();
+    if (typeof message !== 'string' || !message.trim()) {
+      return NextResponse.json({ error: 'メッセージを入力してください' }, { status: 400 });
+    }
     const currentScreen: AppScreen | null =
       typeof current_screen === 'string' && current_screen in APP_SCREEN_LABELS
         ? (current_screen as AppScreen)
@@ -77,6 +80,31 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     };
 
+    // AIの応答を待つ前に、送信された時点のメッセージを確実に保存する。
+    // AI呼び出しや後続処理が失敗しても、ユーザーの入力は失われない。
+    const savedAt = new Date().toISOString();
+    const messagesWithUser = [...existingMessages, userMessage];
+    if (conversationId) {
+      const { error: saveError } = await supabase
+        .from('conversations')
+        .update({ messages: messagesWithUser, updated_at: savedAt })
+        .eq('id', conversationId)
+        .eq('user_id', user.id);
+      if (saveError) throw saveError;
+    } else {
+      const { data: newConv, error: createError } = await supabase
+        .from('conversations')
+        .insert({
+          user_id: user.id,
+          title: message.trim().slice(0, 60),
+          messages: messagesWithUser,
+        })
+        .select('id')
+        .single();
+      if (createError) throw createError;
+      conversationId = newConv.id;
+    }
+
     // 既存の課題・リソースを取得（重複排除用）
     const [problemsResult, resourcesResult] = await Promise.all([
       supabase
@@ -101,16 +129,30 @@ export async function POST(req: NextRequest) {
       : null;
 
     // AI分析
-    const analysis = await analyzeChatMessage(
-      existingMessages,
-      message,
-      existingProblems,
-      existingResources,
-      editingInsight,
-      source_names || [],
-      focus_context || null,
-      currentScreen,
-    );
+    let analysis: ChatAnalysis;
+    try {
+      analysis = await analyzeChatMessage(
+        existingMessages,
+        message,
+        existingProblems,
+        existingResources,
+        editingInsight,
+        source_names || [],
+        focus_context || null,
+        currentScreen,
+      );
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error('Chat analysis error:', error);
+      return NextResponse.json(
+        {
+          error: `送信内容は保存しましたが、AIの応答に失敗しました: ${detail}`,
+          conversation_id: conversationId,
+          saved: true,
+        },
+        { status: 502 },
+      );
+    }
 
     // AIの返答メッセージ
     const assistantMessage: ChatMessage = {
@@ -119,7 +161,21 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     };
 
-    const updatedMessages = [...existingMessages, userMessage, assistantMessage];
+    const updatedMessages = [...messagesWithUser, assistantMessage];
+
+    // 返答を会話へ追記する（ユーザーメッセージはすでに保存済み）
+    const { error: replySaveError } = await supabase
+      .from('conversations')
+      .update({
+        messages: updatedMessages,
+        title: analysis.suggested_title || undefined,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', conversationId)
+      .eq('user_id', user.id);
+    if (replySaveError) {
+      console.error('Saving assistant reply failed:', replySaveError);
+    }
 
     const captureType = analysis.capture_type ?? 'question';
     let feedbackSaved = false;
@@ -183,31 +239,6 @@ export async function POST(req: NextRequest) {
         name: resource.name,
         description: resource.description,
       });
-    }
-
-    // 会話を保存
-    if (conversationId) {
-      await supabase
-        .from('conversations')
-        .update({
-          messages: updatedMessages,
-          title: analysis.suggested_title || undefined,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', conversationId);
-    } else {
-      const { data: newConv, error } = await supabase
-        .from('conversations')
-        .insert({
-          user_id: user.id,
-          title: analysis.suggested_title,
-          messages: updatedMessages,
-        })
-        .select('id')
-        .single();
-
-      if (error) throw error;
-      conversationId = newConv.id;
     }
 
     // インサイト修正

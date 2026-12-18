@@ -170,7 +170,10 @@ export default function TodayView({
         body: JSON.stringify({ message, conversation_id: conversationId, current_screen: 'today' }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || '送信に失敗しました');
+      if (!res.ok) {
+        if (json.conversation_id) setConversationId(json.conversation_id);
+        throw new Error(json.error || '送信に失敗しました');
+      }
       setConversationId(json.conversation_id ?? conversationId);
       setThread((prev) => [
         ...prev,

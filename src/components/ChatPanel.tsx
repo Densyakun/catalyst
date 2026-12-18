@@ -51,6 +51,7 @@ export default function ChatPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const [extractedSummary, setExtractedSummary] = useState<{
     problems: { description: string; category: string; urgency: string }[];
@@ -117,6 +118,7 @@ export default function ChatPanel({
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setSending(true);
+    setSendError('');
 
     try {
       const body: Record<string, unknown> = {
@@ -145,8 +147,14 @@ export default function ChatPanel({
         body: JSON.stringify(body),
       });
 
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.conversation_id) setActiveConvId(data.conversation_id);
+        setSendError(data.error || '送信に失敗しました');
+        return;
+      }
+
       if (res.ok) {
-        const data = await res.json();
         setActiveConvId(data.conversation_id);
         setMessages((prev) => [...prev, data.reply]);
         setExtractedSummary(data.extracted_items);
@@ -533,6 +541,12 @@ export default function ChatPanel({
           <FolderOpen size={10} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
           {sourceActionResult}
         </motion.div>
+      )}
+
+      {sendError && (
+        <p style={{ fontSize: '0.68rem', color: '#f87171', marginBottom: '0.4rem', overflowWrap: 'anywhere' }}>
+          {sendError}
+        </p>
       )}
 
       {/* Input */}
