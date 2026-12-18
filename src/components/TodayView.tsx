@@ -6,8 +6,10 @@ import {
   ArrowDown,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   FolderKanban,
+  History,
   Inbox,
   Lightbulb,
   Loader2,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { todayFocusKey } from '@/lib/types/today';
 import type { TodayData, TodayFocus, TodayUrgency } from '@/lib/types/today';
+import type { Conversation } from '@/lib/types/engine';
 import ExecutionView, { type ExecutionResultData } from './ExecutionView';
 import Onboarding from './Onboarding';
 
@@ -88,6 +91,9 @@ export default function TodayView({
     ideaSaved: boolean;
     feedbackSaved: boolean;
   } | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const threadEndRef = useRef<HTMLDivElement>(null);
 
   const [executing, setExecuting] = useState(false);
@@ -119,6 +125,26 @@ export default function TodayView({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load, refreshKey]);
+
+  const fetchConversations = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/conversations');
+      if (res.ok) {
+        const json = await res.json();
+        setConversations(Array.isArray(json) ? json : []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch conversations:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchConversations();
+  }, [fetchConversations]);
 
   useEffect(() => {
     const saved = readCaptureDraft();
@@ -221,6 +247,7 @@ export default function TodayView({
         feedbackSaved: Boolean(json.feedback_saved),
       });
       await load();
+      void fetchConversations();
       onDataChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -234,6 +261,19 @@ export default function TodayView({
     setConversationId(null);
     setCaptureNotice(null);
     updateCapture('');
+  };
+
+  const loadConversation = (conv: Conversation) => {
+    setConversationId(conv.id);
+    setThread(
+      (conv.messages || []).map((message) => ({
+        role: message.role,
+        content: message.content,
+      })),
+    );
+    setCaptureNotice(null);
+    updateCapture('');
+    setShowHistory(false);
   };
 
   const markNotUrgent = async () => {
@@ -290,14 +330,88 @@ export default function TodayView({
       )}
 
       <div className="glass-panel" style={{ padding: '0.9rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.15rem' }}>
-          <Sparkles size={14} className="text-accent" />
-          <h3 style={{ fontSize: '0.9rem', margin: 0 }}>今の状況を書く</h3>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', marginBottom: '0.15rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
+            <Sparkles size={14} className="text-accent" />
+            <h3 style={{ fontSize: '0.9rem', margin: 0 }}>今の状況を書く</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowHistory((prev) => !prev)}
+            aria-expanded={showHistory}
+            style={{
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid var(--glass-border)',
+              borderRadius: '6px',
+              padding: '0.3rem 0.5rem',
+              color: 'white',
+              cursor: 'pointer',
+              fontSize: '0.72rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.2rem',
+              flexShrink: 0,
+            }}
+          >
+            <ChevronDown size={12} style={{ transform: showHistory ? 'rotate(180deg)' : 'none' }} />
+            <History size={12} />
+            履歴
+          </button>
         </div>
         <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
           困りごと・思いつき・アプリへの要望を、そのまま書いてください。自動で振り分けます。
           {thread.length > 0 && ' AIの回答には、そのまま続けて質問できます。'}
         </p>
+
+        {showHistory && (
+          <div
+            style={{
+              maxHeight: '180px',
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.3rem',
+              marginBottom: '0.5rem',
+              padding: '0.4rem',
+              background: 'rgba(0,0,0,0.2)',
+              borderRadius: '8px',
+            }}
+          >
+            {historyLoading && conversations.length === 0 && (
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', padding: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}>
+                <Loader2 className="animate-spin" size={12} /> 読み込み中...
+              </p>
+            )}
+            {conversations.map((conv) => (
+              <button
+                key={conv.id}
+                type="button"
+                onClick={() => loadConversation(conv)}
+                style={{
+                  background: conv.id === conversationId ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--glass-border)',
+                  borderRadius: '6px',
+                  padding: '0.4rem 0.6rem',
+                  color: 'white',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  fontSize: '0.78rem',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {conv.title || '無題の会話'}
+                <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>
+                  {new Date(conv.updated_at).toLocaleDateString('ja-JP')}
+                </span>
+              </button>
+            ))}
+            {!historyLoading && conversations.length === 0 && (
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', padding: '0.4rem' }}>
+                会話履歴はありません
+              </p>
+            )}
+          </div>
+        )}
 
         {thread.length > 0 && (
           <div
