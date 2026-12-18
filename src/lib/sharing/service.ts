@@ -1,5 +1,6 @@
 ﻿import type { SupabaseClient } from '@supabase/supabase-js';
 import { notifyUser } from '@/lib/notifications';
+import { assessPeerContent, peerSafetyBlockMessage } from '@/lib/safety/peer-guard';
 import { generateShareCode, hashShareCode } from '@/lib/sharing/code';
 import type {
   ReceivedShare,
@@ -130,6 +131,14 @@ export async function createShare(
   const shareType = input.share_type;
   if (!VALID_SHARE_TYPES.includes(shareType)) {
     throw new SharingError('共有タイプが不正です');
+  }
+
+  const safety = assessPeerContent({
+    title: input.title,
+    description: input.description,
+  });
+  if (!safety.allowed) {
+    throw new SharingError(peerSafetyBlockMessage(safety));
   }
 
   const permissions = (input.permissions || ['read'])

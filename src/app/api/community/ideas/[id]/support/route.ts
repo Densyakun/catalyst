@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { createAdminClient } from '@/lib/supabase-admin';
 import { notifyUser } from '@/lib/notifications';
+import { assessPeerContent, peerSafetyBlockMessage } from '@/lib/safety/peer-guard';
 import type { SupportType } from '@/lib/types/community';
 
 const SUPPORT_TYPES: SupportType[] = ['money', 'time', 'skill'];
@@ -55,6 +56,10 @@ export async function POST(
     }
 
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 1000) : null;
+    const safety = assessPeerContent({ message });
+    if (!safety.allowed) {
+      return NextResponse.json({ error: peerSafetyBlockMessage(safety) }, { status: 400 });
+    }
     const amount = supportType === 'money' ? parseAmount(body.amount) : null;
     if (supportType === 'money' && amount == null) {
       return NextResponse.json({ error: '金額が不正です' }, { status: 400 });
