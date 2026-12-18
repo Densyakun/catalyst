@@ -132,7 +132,7 @@ export async function analyzeChatMessage(
 9. 入力の振り分け(capture_type)を必ず1つ選ぶ:
    - ユーザー自身の困りごと・解決したい課題 → 'problem'
    - 将来やりたいこと・思いつき・ひらめき → 'idea'（この場合、extracted_items.problemsは空にする）
-   - このアプリ自体への不満・要望・不具合・称賛 → 'feedback'（feedbackにcategoryと要約を入れ、extracted_items.problemsは空にする）
+   - このアプリ自体への不満・要望・不具合・称賛（機能追加・安全対策・テスト追加の要望を含む） → 'feedback'（feedbackにcategoryと要約を入れ、extracted_items.problemsは空にする）
    - ドキュメントの取り込み・処理の指示 → 'document'
    - それ以外の質問・雑談 → 'question'
 10. feedback.categoryの対応: 不満=dissatisfaction, 〜してほしい=desire, 興味=interest, 不具合=bug, 良い=praise, その他=other

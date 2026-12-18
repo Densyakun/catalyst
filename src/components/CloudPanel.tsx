@@ -266,7 +266,11 @@ export default function CloudPanel({ refreshKey = 0 }: { refreshKey?: number }) 
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'アプリ改善を実行できませんでした');
       const parts: string[] = [];
-      if (json.enqueued > 0) parts.push(`${json.enqueued}件の課題を登録しました`);
+      if (json.issue_enqueued > 0) parts.push(`課題${json.issue_enqueued}件を登録しました`);
+      if (json.feedback_enqueued > 0) parts.push(`フィードバック${json.feedback_enqueued}件から改善を登録しました`);
+      if (json.issue_enqueued == null && json.feedback_enqueued == null && json.enqueued > 0) {
+        parts.push(`${json.enqueued}件の課題を登録しました`);
+      }
       if (json.started > 0) parts.push(`${json.started}件を開始しました`);
       if (parts.length === 0) parts.push('実行対象の新しい課題はありませんでした');
       const errors = Array.isArray(json.errors) && json.errors.length > 0
