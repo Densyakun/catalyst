@@ -138,6 +138,7 @@ export default function CloudPanel({ refreshKey = 0 }: { refreshKey?: number }) 
   const [deciding, setDeciding] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [runningImprovement, setRunningImprovement] = useState(false);
   const [message, setMessage] = useState('');
   const [view, setView] = useState<'history' | 'issue'>('history');
 
@@ -256,6 +257,30 @@ export default function CloudPanel({ refreshKey = 0 }: { refreshKey?: number }) 
     }
   };
 
+  const runAppImprovement = async () => {
+    if (runningImprovement) return;
+    setRunningImprovement(true);
+    setMessage('');
+    try {
+      const res = await fetch('/api/cloud/app-improvements/run', { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'アプリ改善を実行できませんでした');
+      const parts: string[] = [];
+      if (json.enqueued > 0) parts.push(`${json.enqueued}件の課題を登録しました`);
+      if (json.started > 0) parts.push(`${json.started}件を開始しました`);
+      if (parts.length === 0) parts.push('実行対象の新しい課題はありませんでした');
+      const errors = Array.isArray(json.errors) && json.errors.length > 0
+        ? `（${json.errors.join(' / ')}）`
+        : '';
+      setMessage(parts.join('、') + errors);
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunningImprovement(false);
+    }
+  };
+
   const cleanupHistory = async () => {
     if (cleaning) return;
     const target = data?.is_admin ? 'すべてのユーザーの' : '';
@@ -363,6 +388,33 @@ export default function CloudPanel({ refreshKey = 0 }: { refreshKey?: number }) 
           <p style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>
             10分おきにアプリの課題を確認します。危険な指示・秘密情報・保護対象ファイルの変更を検出した場合は自動実行を停止します。
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.15rem' }}>
+            <button
+              type="button"
+              onClick={() => void runAppImprovement()}
+              disabled={runningImprovement || !data.available}
+              className="btn-primary"
+              style={{
+                padding: '0.35rem 0.7rem',
+                fontSize: '0.7rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                opacity: runningImprovement || !data.available ? 0.6 : 1,
+              }}
+            >
+              {runningImprovement ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
+              {runningImprovement ? '確認中...' : '手動で実行'}
+            </button>
+            <span style={{ fontSize: '0.62rem', color: 'var(--text-secondary)' }}>
+              自動実行が無効・回数上限に達していても、今すぐ対象の課題を確認して実行します。
+            </span>
+          </div>
+          {!data.available && (
+            <p style={{ fontSize: '0.62rem', color: '#f59e0b' }}>
+              手動実行にはクラウド作業の設定が必要です。
+            </p>
+          )}
         </div>
       )}
 

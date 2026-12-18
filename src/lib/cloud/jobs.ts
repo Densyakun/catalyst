@@ -398,9 +398,20 @@ async function insertJob(row: Row): Promise<Row | null> {
   return data as Row | null;
 }
 
-export async function enqueueAppIssues(): Promise<number> {
+export interface EnqueueAppIssuesOptions {
+  /** 管理者による手動実行。自動実行の無効化・1日の件数上限を適用しない。 */
+  manual?: boolean;
+}
+
+export async function enqueueAppIssues(options: EnqueueAppIssuesOptions = {}): Promise<number> {
   const config = getCloudConfig();
-  if (!config.autoEnabled || !config.githubToken || !config.repo) return 0;
+  if (!config.githubToken || !config.repo) {
+    if (options.manual) {
+      throw new Error('アプリ改善の実行に必要な GitHub 設定が不足しています');
+    }
+    return 0;
+  }
+  if (!options.manual && !config.autoEnabled) return 0;
 
   const issues = await listOpenIssues(config.githubToken, config.repo, {
     label: config.issueLabel || undefined,
@@ -428,12 +439,14 @@ export async function enqueueAppIssues(): Promise<number> {
   const admin = createAdminClient();
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
-  const { count: todayCount } = await admin
-    .from('cloud_jobs')
-    .select('id', { count: 'exact', head: true })
-    .eq('kind', 'app_issue')
-    .gte('created_at', startOfDay.toISOString());
-  if ((todayCount ?? 0) >= config.autoDailyLimit) return 0;
+  if (!options.manual) {
+    const { count: todayCount } = await admin
+      .from('cloud_jobs')
+      .select('id', { count: 'exact', head: true })
+      .eq('kind', 'app_issue')
+      .gte('created_at', startOfDay.toISOString());
+    if ((todayCount ?? 0) >= config.autoDailyLimit) return 0;
+  }
 
   const dedupeKeys = candidates.map((issue) => `github:${config.repo}#${issue.number}`);
   const { data: existing } = await admin
@@ -1367,6 +1380,39 @@ export async function requeueCloudJob(
   }
   if (!updated) return { ok: false, reason: 'not_retryable' };
   return { ok: true, job: updated as Row };
+}
+
+/**
+ * 管理者がアプリ改善を手動実行する。
+ * 自動実行が無効・回数上限に達していても、GitHub の対象 Issue を確認して
+ * 待機ジョブを作成し、空きがあれば即時開始する。
+ */
+export async function runManualAppImprovement(
+  appUrl?: string,
+): Promise<{ enqueued: number; started: number; errors: string[] }> {
+  const errors: string[] = [];
+  let enqueued = 0;
+  let started = 0;
+
+  try {
+    await recordActionsReadiness();
+  } catch (error) {
+    errors.push(`readiness: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  try {
+    enqueued = await enqueueAppIssues({ manual: true });
+  } catch (error) {
+    errors.push(`issues: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  try {
+    started = await startQueuedJobs(appUrl);
+  } catch (error) {
+    errors.push(`start: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  return { enqueued, started, errors };
 }
 
 export async function runCloudTick(appUrl?: string): Promise<Record<string, number | string[]>> {
