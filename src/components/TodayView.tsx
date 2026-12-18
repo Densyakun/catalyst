@@ -36,6 +36,29 @@ interface TodayViewProps {
   onFocusChange?: (key: string | null) => void;
 }
 
+const CAPTURE_DRAFT_KEY = 'katalyse_today_capture_draft';
+
+function readCaptureDraft(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(CAPTURE_DRAFT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveCaptureDraft(value: string) {
+  try {
+    if (value) {
+      window.localStorage.setItem(CAPTURE_DRAFT_KEY, value);
+    } else {
+      window.localStorage.removeItem(CAPTURE_DRAFT_KEY);
+    }
+  } catch {
+    // Storage may be unavailable (private mode, quota); draft persistence is best-effort.
+  }
+}
+
 const URGENCY_META: Record<TodayUrgency, { label: string; color: string; bg: string; border: string }> = {
   high: { label: '緊急', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.35)' },
   medium: { label: '重要', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.35)' },
@@ -96,6 +119,19 @@ export default function TodayView({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    const saved = readCaptureDraft();
+    if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCapture(saved);
+    }
+  }, []);
+
+  const updateCapture = (value: string) => {
+    setCapture(value);
+    saveCaptureDraft(value);
+  };
 
   const candidates = useMemo<TodayFocus[]>(() => {
     if (!data) return [];
@@ -161,7 +197,7 @@ export default function TodayView({
     setError('');
     const isFollowUp = Boolean(conversationId);
     setThread((prev) => [...prev, { role: 'user', content: message }]);
-    setCapture('');
+    updateCapture('');
     if (!isFollowUp) setCaptureNotice(null);
     try {
       const res = await fetch('/api/conversations', {
@@ -197,7 +233,7 @@ export default function TodayView({
     setThread([]);
     setConversationId(null);
     setCaptureNotice(null);
-    setCapture('');
+    updateCapture('');
   };
 
   const markNotUrgent = async () => {
@@ -326,7 +362,7 @@ export default function TodayView({
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
           <textarea
             value={capture}
-            onChange={(event) => setCapture(event.target.value)}
+            onChange={(event) => updateCapture(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
