@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { CloudJob, CloudJobStatus, CloudOverview } from '@/lib/types/cloud';
+import MobileWorkspace from '@/components/MobileWorkspace';
 
 const ACTIVE_STATUSES: CloudJobStatus[] = ['queued', 'provisioning', 'running', 'blocked'];
 
@@ -346,6 +347,8 @@ export default function CloudPanel({ refreshKey = 0 }: { refreshKey?: number }) 
           かかった時間とトークン使用量に応じてクレジットを消費します。
         </p>
       </section>
+
+      <MobileWorkspace />
 
       {message && (
         <div className="glass-panel" style={{ padding: '0.6rem 0.8rem', fontSize: '0.78rem', border: '1px solid var(--glass-border)' }}>
